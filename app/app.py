@@ -14,6 +14,13 @@ def home():
 @app.route('/health')
 def health():
     return jsonify({"status": "healthy"})
+@app.route('/info')
+def info():
+    return jsonify({
+        "application": "Company Infrastructure Management",
+        "version": "1.0",
+        "status": "running"
+    })
 
 if __name__ == '__main__':
     host = os.getenv("APP_HOST", "127.0.0.1")
