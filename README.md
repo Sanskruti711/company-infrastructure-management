@@ -1,4 +1,4 @@
-# Company Infrastructure Management
+# Company Infrastructure Management - DevOps Project
 
 ## Project Overview
 
