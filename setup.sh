@@ -49,6 +49,16 @@ else
     sudo /opt/company-app/venv/bin/pip install flask
 fi
 
+# Create application configuration
+sudo mkdir -p /etc/company-app
+
+sudo bash -c 'cat > /etc/company-app/app.env <<EOF
+APP_HOST=127.0.0.1
+APP_PORT=5000
+EOF'
+
+sudo chown root:root /etc/company-app/app.env
+sudo chmod 600 /etc/company-app/app.env
 # Configure systemd
 echo "[6/8] Configuring systemd..."
 
@@ -61,6 +71,7 @@ After=network.target
 User=devopsuser
 Group=devopsuser
 WorkingDirectory=/opt/company-app
+EnvironmentFile=/etc/company-app/app.env
 Environment="PATH=/opt/company-app/venv/bin"
 ExecStart=/opt/company-app/venv/bin/python /opt/company-app/app.py
 Restart=always
@@ -71,6 +82,7 @@ EOF
 
 sudo systemctl daemon-reload
 sudo systemctl enable --now devops-app
+
 
 # Configure Nginx
 echo "[7/8] Configuring Nginx..."

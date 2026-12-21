@@ -1,114 +1,92 @@
 #!/bin/bash
 
-PROJECT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
-mkdir -p "$PROJECT_DIR/logs"
+set -u
 
-LOG_FILE="$PROJECT_DIR/logs/monitor.log"
+PROJECT_DIR="$HOME/devops-endterm"
+LOG_DIR="$PROJECT_DIR/logs"
+LOG_FILE="$LOG_DIR/monitor.log"
 
-# Display output and save it in a log file
+mkdir -p "$LOG_DIR"
+
 exec > >(tee -a "$LOG_FILE") 2>&1
 
-CPU_THRESHOLD=80
-RAM_THRESHOLD=80
-DISK_THRESHOLD=80
-
-echo ""
 echo "======================================"
 echo "       SERVER HEALTH MONITOR"
 echo "======================================"
 
-echo "Date: $(date)"
+echo "Timestamp: $(date)"
 echo "Hostname: $(hostname)"
 echo "Uptime: $(uptime -p)"
 
 echo ""
-echo "---------- SERVICE STATUS ----------"
-
-check_service() {
-    if systemctl is-active --quiet "$1"; then
-        echo "$1 : RUNNING"
-    else
-        echo "WARNING: $1 : NOT RUNNING"
-    fi
-}
-
-check_service devops-app
-check_service nginx
-check_service ssh
-
-echo ""
 echo "---------- CPU USAGE ----------"
 
-read -r cpu user nice system idle iowait irq softirq steal rest < /proc/stat
-
-idle1=$((idle + iowait))
+read cpu user nice system idle iowait irq softirq steal _ < /proc/stat
 total1=$((user + nice + system + idle + iowait + irq + softirq + steal))
+idle1=$((idle + iowait))
 
 sleep 1
 
-read -r cpu user nice system idle iowait irq softirq steal rest < /proc/stat
-
-idle2=$((idle + iowait))
+read cpu user nice system idle iowait irq softirq steal _ < /proc/stat
 total2=$((user + nice + system + idle + iowait + irq + softirq + steal))
+idle2=$((idle + iowait))
 
-CPU_USAGE=$(awk -v t1="$total1" -v t2="$total2" \
--v i1="$idle1" -v i2="$idle2" \
-'BEGIN {
-    if (t2 == t1) print 0;
-    else printf "%.0f", (1-(i2-i1)/(t2-t1))*100
-}')
+total_diff=$((total2 - total1))
+idle_diff=$((idle2 - idle1))
 
-echo "CPU Usage: $CPU_USAGE%"
+if [ "$total_diff" -gt 0 ]; then
+    cpu_usage=$((100 * (total_diff - idle_diff) / total_diff))
+else
+    cpu_usage=0
+fi
+
+echo "CPU Usage: ${cpu_usage}%"
+
+if [ "$cpu_usage" -gt 80 ]; then
+    echo "WARNING: High CPU usage!"
+fi
 
 echo ""
 echo "---------- MEMORY USAGE ----------"
 
-RAM_USAGE=$(free -b | awk '/Mem:/ {
-    printf "%.0f", (1-$7/$2)*100
-}')
+memory_usage=$(free | awk '/Mem:/ {printf "%.0f", ($3/$2)*100}')
+echo "Memory Usage: ${memory_usage}%"
 
-echo "RAM Usage: $RAM_USAGE%"
+if [ "$memory_usage" -gt 80 ]; then
+    echo "WARNING: High memory usage!"
+fi
 
 echo ""
 echo "---------- DISK USAGE ----------"
 
-DISK_USAGE=$(df -P / | awk 'NR==2 {
-    gsub("%","",$5);
-    print $5
-}')
+disk_usage=$(df / | awk 'NR==2 {gsub("%",""); print $5}')
+echo "Disk Usage: ${disk_usage}%"
 
-echo "Disk Usage: $DISK_USAGE%"
+if [ "$disk_usage" -gt 80 ]; then
+    echo "WARNING: High disk usage!"
+fi
 
 echo ""
-echo "---------- THRESHOLD WARNINGS ----------"
+echo "---------- SERVICE STATUS ----------"
 
-check_threshold() {
-    if (( $2 > $3 )); then
-        echo "WARNING: $1 usage is above $3%!"
+for service in devops-app nginx ssh; do
+    if systemctl is-active --quiet "$service"; then
+        echo "$service: RUNNING"
     else
-        echo "$1 usage is NORMAL."
+        echo "WARNING: $service is NOT RUNNING"
     fi
-}
-
-check_threshold CPU "$CPU_USAGE" "$CPU_THRESHOLD"
-check_threshold RAM "$RAM_USAGE" "$RAM_THRESHOLD"
-check_threshold DISK "$DISK_USAGE" "$DISK_THRESHOLD"
+done
 
 echo ""
 echo "---------- APPLICATION HEALTH ----------"
 
-HTTP_STATUS=$(curl -s -o /dev/null -w "%{http_code}" \
---max-time 5 http://127.0.0.1/health)
-
-if [ "$HTTP_STATUS" = "200" ]; then
-    echo "Application Health: HEALTHY"
+if curl -fsS http://127.0.0.1/health; then
+    echo ""
+    echo "Application health check: PASSED"
 else
-    echo "WARNING: Application Health: FAILED (HTTP $HTTP_STATUS)"
+    echo "WARNING: Application health check FAILED"
 fi
 
 echo ""
-echo "======================================"
-echo "       MONITORING COMPLETED"
-echo "======================================"
-echo "Log saved at: $LOG_FILE"
+echo "Monitoring completed at $(date)"
 echo "======================================"
