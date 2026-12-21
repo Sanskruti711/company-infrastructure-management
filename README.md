@@ -1,4 +1,4 @@
-# Company Infrastructure Management
+# Company Infrastructure Management - Updated Documentation
 
 ## Project Overview
 
